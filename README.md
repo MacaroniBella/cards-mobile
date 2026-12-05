@@ -1,119 +1,90 @@
-# Cards of Alexandria — Mobile Workshop
+# Cards of Alexandria — Workshop
 
-A phone-first companion to your desktop dashboard. It reads and writes **live** to the
-same master Google Sheet, through the **same Apps Script Web App** the desktop already uses —
-so there's nothing new to set up on the data side and no second source of truth.
+One browser tool for the whole Cards pipeline, on desktop and phone:
 
-It mirrors the full desktop dashboard — five tabs, same data, same actions:
+**Sources → Facts → Decks → Marketing**, plus a **Desk** for tasks and brainstorms.
 
-- **Dashboard** — stat cards plus focus-deck progress and open-tasks preview
-- **Tasks** — add / edit / delete; title, description, due date, category, owner, status, linked decks; filter by search / status / category
-- **Decks** — add / edit / delete; title, subtitle, description, **status (focus / planned / complete)**, facts count, expansion pages, **tags with autocomplete**; filter by search / status / tag
-- **Facts** — synced live; clickable card-status strip; filter by search / deck / qualifies; per fact: original text, C1–C6 rubric, **searchable deck-assignment** (chips + search list), **rewrite Question / Answer**, card status
-- **Sources** — add / edit / delete; title, type, author, year, publisher, url, isbn, notes, linked decks; citation preview + copy; filter by search / type / deck
+It reads and writes live to the **Cards Supabase database**, the same one the
+fact autopilot (gather → grade → load) fills. Nothing is stored only in the browser.
 
-It installs to your home screen as an app (PWA) and is 100% free to host on GitHub Pages.
-
----
-
-## How it talks to your data
-
-Everything goes through your existing Apps Script `/exec` URL using plain GET requests
-(Apps Script redirects POST → GET, so the desktop app already does all writes via GET — this app
-follows the exact same contract):
-
-| Action in app | Request |
+| Section | What you do there |
 |---|---|
-| Sync / pull everything | `?action=read` |
-| Save a fact (decks + Q/A + status) | `?action=updateFact&factId=…&question=…&answer=…&cardStatus=…&assignedDecks=…` |
-| Add a deck | `?action=saveItem&sheet=Decks&item={…}` |
-| Add a source | `?action=saveItem&sheet=Sources&item={…}` |
+| **Home** | Pipeline counts, what's coming up (scheduled posts, due tasks, launches), focus decks, best-performing content |
+| **Sources** | Books, courses, podcasts: wishlist → acquired → queued → mining → mined. Each shows how many facts it produced and how many reached a deck |
+| **Facts** | Search and filter all facts (status, deck, source, tag, QR, fact-check). Bulk-assign to decks, tag, set status. Full-screen workspace with Save & next for writing the front and back of each card |
+| **Decks** | Every deck with progress toward its target, launch stage (not started → in production → pre-launch → launched), launch date, price, shop link |
+| **Marketing** | Board (idea → draft → scheduled → published), calendar, and insights by channel, format and deck. Each piece can promote several decks and feature specific facts, and stores its caption or email copy and its results (impressions, engagement, clicks, sales, revenue, ad spend) |
+| **Desk** | Tasks with due dates, and brainstorm notes per deck |
 
-`assignedDecks` is stored as a `|`-separated list of **deck titles**, identical to the desktop app —
-so a fact assigned here shows up assigned there, and vice versa.
-
-> You do **not** need to change or re-deploy your Apps Script. The desktop "Full Sync API v3"
-> script already supports every action above.
+It installs to your home screen as an app and is hosted free on GitHub Pages.
 
 ---
 
-## One-time setup (about 10 minutes)
+## Signing in
 
-### 1. Put these files in a GitHub repo
+Open the site and sign in with your Supabase account (email + password).
+If you don't know the password, use **Forgot or never set a password?** to get a reset link.
 
-Files in this folder:
+Only accounts listed in the `workshop_members` table can read or change anything.
+The page itself is public, but without a member sign-in it shows no data.
 
-```
-index.html
-manifest.webmanifest
-sw.js
-icon-192.png
-icon-512.png
-icon-512-maskable.png
-README.md
-```
+### One-time Supabase setting for email links
 
-**Option A — github.com in a browser (no tools):**
-1. Go to <https://github.com/new>, name it e.g. `cards-mobile`, set it **Private** if you like
-   (GitHub Pages works on private repos for personal/free accounts), click **Create repository**.
-2. On the repo page click **Add file → Upload files**.
-3. Drag in all the files from this folder. Commit.
+Sign-in links and password-reset links send you back to the site, so Supabase must allow its address:
 
-**Option B — git command line:**
-```bash
-cd cards-mobile
-git init
-git add .
-git commit -m "Cards mobile workshop"
-git branch -M main
-git remote add origin https://github.com/<you>/cards-mobile.git
-git push -u origin main
+1. Supabase dashboard → **Authentication → URL Configuration**.
+2. Under **Redirect URLs**, add your site address, for example
+   `https://macaronibella.github.io/cards-mobile/`.
+3. While you're there, check **Authentication → Sign In / Providers** and turn **off** "Allow new users to sign up".
+   (The database already refuses anyone who isn't a member, but there's no reason to allow sign-ups.)
+
+Password sign-in works without step 2.
+
+### Giving someone else access
+
+Have them sign up or invite them from the Supabase dashboard (**Authentication → Users → Invite**), then run:
+
+```sql
+insert into public.workshop_members (user_id)
+select id from auth.users where email = 'their@email.com';
 ```
 
-### 2. Turn on GitHub Pages
-1. Repo → **Settings** → **Pages**.
-2. Under **Build and deployment → Source**, choose **Deploy from a branch**.
-3. Branch: **main**, folder: **/ (root)**. Click **Save**.
-4. Wait ~1 minute. The page shows your live URL, e.g.
-   `https://<you>.github.io/cards-mobile/`
+---
 
-### 3. Open it on your phone and connect
-1. Open that URL in your phone browser (Safari on iPhone, Chrome on Android).
-2. Paste your Apps Script Web App URL — the one ending in **/exec**.
-   - Find it on desktop: **dashboard → Facts → Connect Google Sheets**, or in Apps Script:
-     **Deploy → Manage deployments → copy the Web app /exec URL**.
-3. Tap **Connect**. It syncs immediately.
+## How the data is organised
 
-### 4. Add it to your home screen (makes it feel like an app)
-- **iPhone (Safari):** Share button → **Add to Home Screen** → Add.
-- **Android (Chrome):** ⋮ menu → **Install app** / **Add to Home screen**.
+Existing tables (`facts`, `decks`, `tags`, `fact_tags`, `fact_decks`) are unchanged in shape. The Workshop added:
 
-Now it opens fullscreen from your home screen with its own icon.
+| Table / column | Holds |
+|---|---|
+| `sources` | One row per book/course/podcast. Backfilled from the facts' book titles |
+| `facts.source_id` | Link from each fact to its source. A trigger fills it for every new fact the autopilot loads, creating the source if needed and marking it *mined* |
+| `facts.needs_fact_check` | The "Needs a fact-check" flag |
+| `decks.stage`, `launch_date`, `category`, `genres`, `price`, `product_url`, `notes` | Launch tracking |
+| `marketing_items` | Every post, email and ad: channel, format, stage, copy, decks promoted, facts featured, dates, results (`metrics` JSON) |
+| `workshop_tasks`, `workshop_notes` | Desk |
+| `app_settings` | The card writing guide |
+| `workshop_members` | Who may use the Workshop |
+
+Server functions used by the page: `workshop_overview()`, `search_facts(p)`, `save_fact(p)`,
+`facts_bulk(ids, action, value)`, `delete_fact(id)`, `delete_deck(id)`.
+All run with the signed-in user's permissions, so the member check applies to them too.
 
 ---
 
-## Daily use
+## Hosting (GitHub Pages)
 
-- **Desktop / laptop:** import facts into the master Google Sheet as you already do.
-- **Phone:** open the app, tap **Sync** (top right) to pull the newest facts, then assign,
-  rewrite, and capture ideas. Every save writes straight back to the sheet.
+Repo → **Settings → Pages** → Source **Deploy from a branch**, branch **main**, folder **/ (root)**.
+The site is at `https://<user>.github.io/cards-mobile/`.
 
-The last sync is cached on the phone, so the app still opens and shows your latest pulled data
-with no signal — but you need a connection to sync new content or save changes.
+**Add to home screen**: iPhone Safari → Share → *Add to Home Screen*; Android Chrome → ⋮ → *Install app*.
 
----
-
-## Notes & limits
-
-- **Privacy:** the app only stores your sheet URL and a cached copy of your own data in the
-  browser on your phone. If your repo is **public**, anyone who finds the URL could load the app,
-  but they still can't see your data without your Apps Script URL. Use a **private repo** if you
-  want the app page itself to stay private, or keep the repo public but treat the `/exec` URL as the secret.
-- **Updating the app:** edit the files, push to GitHub, then in the app pull-to-refresh / reopen.
-  If a change doesn't show, bump `CACHE = 'coa-mobile-v1'` → `v2` in `sw.js` so the service worker refreshes.
-- **Adding fact rows** is intentionally left to the desktop import flow — the phone is for
-  refining and organizing, keeping one clean source of truth.
+**Updating**: push to `main`. Pages are fetched from the network first, so the next open shows the new version.
+If something looks stale, bump `CACHE` in `sw.js`.
 
 ---
 
-*Built to match the desktop dashboard's "Full Sync API v3" Apps Script contract.*
+## Older Google Sheets app
+
+The previous phone app, which talked to the master Google Sheet through Apps Script,
+is kept at `sheets.html` in case you still need it. It is not connected to Supabase.
