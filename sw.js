@@ -1,15 +1,13 @@
-/* Cards of Alexandria — service worker
-   Caches the app shell so it installs to the home screen and opens
-   instantly. Network-first for the live Apps Script data; the shell
-   is served cache-first. Bump CACHE on every release.            */
-const CACHE = 'coa-mobile-v3';
-const SHELL = [
-  './',
-  './index.html',
-  './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png'
-];
+/* Cards of Alexandria Workshop: service worker
+   Lets the app install to the home screen and open quickly.
+   - Pages (HTML): network first, cached copy only when offline, so a new
+     release shows up on the next open.
+   - Icons / manifest: cache first.
+   - Supabase, fonts and the CDN library are cross-origin and are never
+     cached here: data always comes live from the database.
+   Bump CACHE on every release.                                         */
+const CACHE = 'coa-workshop-v1';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -23,24 +21,22 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  // Never cache calls to Google Apps Script — always go to the network for live data.
-  if (url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) {
-    return; // default browser handling
-  }
-  // App shell: cache-first, fall back to network, update cache in background.
-  if (e.request.method === 'GET' && url.origin === self.location.origin) {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  const isPage = req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/');
+  if (isPage) {
     e.respondWith(
-      caches.match(e.request).then(hit => {
-        const net = fetch(e.request).then(res => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(e.request, copy));
-          }
-          return res;
-        }).catch(() => hit);
-        return hit || net;
-      })
+      fetch(req).then(res => {
+        if (res && res.status === 200) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+        return res;
+      }).catch(() => caches.match(req).then(hit => hit || caches.match('./index.html')))
     );
+    return;
   }
+  e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => {
+    if (res && res.status === 200) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+    return res;
+  })));
 });
