@@ -12,7 +12,7 @@ fact autopilot (gather → grade → load) fills. Nothing is stored only in the 
 | **Home** | Pipeline counts, what's coming up (scheduled posts, due tasks, launches), focus decks, best-performing content |
 | **Sources** | Books, courses, podcasts: wishlist → acquired → queued → mining → mined. Each shows how many facts it produced and how many reached a deck |
 | **Facts** | Search and filter all facts (status, deck, source, tag, QR, fact-check). Bulk-assign to decks, tag, set status. Full-screen workspace with Save & next for writing the front and back of each card |
-| **Decks** | Every deck with progress toward its target, launch stage (not started → in production → pre-launch → launched), launch date, price, shop link |
+| **Decks** | Every deck with progress toward its target, launch stage (not started → in production → pre-launch → launched), launch date, price, shop link. **Request writing** queues all of a deck's Candidate cards for Claude to write (see [WRITING_QUEUE.md](WRITING_QUEUE.md)) |
 | **Marketing** | Board (idea → draft → scheduled → published), calendar, and insights by channel, format and deck. Each piece can promote several decks and feature specific facts, and stores its caption or email copy and its results (impressions, engagement, clicks, sales, revenue, ad spend) |
 | **Desk** | Tasks with due dates, and brainstorm notes per deck |
 
@@ -64,10 +64,12 @@ Existing tables (`facts`, `decks`, `tags`, `fact_tags`, `fact_decks`) are unchan
 | `marketing_items` | Every post, email and ad: channel, format, stage, copy, decks promoted, facts featured, dates, results (`metrics` JSON) |
 | `workshop_tasks`, `workshop_notes` | Desk |
 | `app_settings` | The card writing guide |
+| `writing_requests` | The card writing queue: one row per deck request, with the facts requested and the ones drafted so far |
 | `workshop_members` | Who may use the Workshop |
 
 Server functions used by the page: `workshop_overview()`, `search_facts(p)`, `save_fact(p)`,
-`facts_bulk(ids, action, value)`, `delete_fact(id)`, `delete_deck(id)`.
+`facts_bulk(ids, action, value)`, `delete_fact(id)`, `delete_deck(id)`, `request_deck_writing(deck, note)`, `cancel_writing_request(id)`.
+The writing queue is worked with `writing_queue()`, `submit_card_draft(request, fact, front, back)` and `finish_writing_request(id, note)`.
 All run with the signed-in user's permissions, so the member check applies to them too.
 
 ---

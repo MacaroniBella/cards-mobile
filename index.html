@@ -403,7 +403,7 @@ const DECK_PAGE=60;
 const GUIDE_KEY='writing_guide';
 
 /* ═════════════ State ═════════════ */
-let S={decks:[],sources:[],marketing:[],notes:[],tasks:[],settings:{guide:''},ov:null,dmap:{},smap:{},decksAZ:[]};
+let S={decks:[],sources:[],marketing:[],notes:[],tasks:[],wr:[],settings:{guide:''},ov:null,dmap:{},smap:{},decksAZ:[]};
 const FC=new Map();          /* fact cache: id → fact */
 let USER=null,READY=false,ENTERING=false;
 
@@ -481,10 +481,23 @@ async function loadAll(){
   q(sb.from('workshop_notes').select('*').order('updated_at',{ascending:false})),
   q(sb.from('workshop_tasks').select('*').order('created_at',{ascending:false})),
   q(sb.from('app_settings').select('*')),
-  rpc('workshop_overview')]);
+  rpc('workshop_overview'),
+  loadWr()]);
  S.decks=decks.map(fromDeck);S.sources=sources.map(fromSource);S.marketing=mk.map(fromMk);S.notes=notes.map(fromNote);S.tasks=tasks.map(fromTask);
  S.settings={guide:(settings.find(x=>x.key===GUIDE_KEY)||{}).value||''};S.ov=ov;reindex();
 }
+/* Writing requests: open ones, plus anything finished in the last 30 days */
+async function loadWr(){const since=new Date(Date.now()-30*864e5).toISOString();
+ const rows=await q(sb.from('writing_requests').select('*').or(`status.in.(queued,in_progress),completed_at.gte.${since}`).order('requested_at',{ascending:false}));
+ S.wr=rows||[]}
+const wrOpen=r=>r.status==='queued'||r.status==='in_progress';
+function wrQueued(fid){return S.wr.some(r=>wrOpen(r)&&r.fact_ids.includes(fid)&&!r.drafted_ids.includes(fid))}
+function wrPanel(id,st){const open=S.wr.filter(r=>r.deck_id===id&&wrOpen(r));const last=S.wr.find(r=>r.deck_id===id&&r.status==='done');
+ const queued=open.reduce((a,r)=>a+r.fact_ids.length-r.drafted_ids.length,0);const avail=Math.max(0,st.Candidate-queued);
+ const rows=open.map(r=>`<div class="row" style="gap:8px;margin-top:8px;font-size:12.5px"><span class="pill ${r.status==='queued'?'c-amber':'c-blue'}">${r.status==='queued'?'Queued':'Writing'}</span><span><b>${r.fact_ids.length}</b> card${r.fact_ids.length===1?'':'s'} requested ${fmtD(r.requested_at.slice(0,10))}${r.drafted_ids.length?` · ${r.drafted_ids.length} drafted so far`:''}${r.note?` · “${esc(r.note)}”`:''}</span><span class="spacer"></span>${r.status==='queued'?`<button class="btn ghost sm" data-act="wrCancel" data-id="${esc(r.id)}">Cancel</button>`:''}</div>`).join('');
+ const lastLine=last&&!open.length?`<div class="muted" style="font-size:12.5px;margin-top:6px">Last batch: ${last.drafted_ids.length} of ${last.fact_ids.length} drafted ${fmtD((last.completed_at||'').slice(0,10))}${last.result_note?` · ${esc(last.result_note)}`:''}</div>`:'';
+ if(!open.length&&!avail&&!last)return '';
+ return `<div class="card pad" style="margin-bottom:14px"><div class="row" style="gap:12px;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>Card writing</b><div class="muted" style="font-size:12.5px;margin-top:2px">Request writing and every Candidate card in this deck goes into the writing queue. Claude writes a front and back for each using your writing guide, and they come back as Drafts for you to approve.</div></div><button class="btn pri sm" data-act="wrRequest" data-id="${esc(id)}" ${avail?'':'disabled'}>✎ Request writing${avail?` for ${avail} card${avail===1?'':'s'}`:''}</button></div>${rows}${lastLine}</div>`}
 let ovT;
 function refreshOverview(){clearTimeout(ovT);ovT=setTimeout(async()=>{try{S.ov=await rpc('workshop_overview');softRender()}catch(e){console.error(e)}},600)}
 function invalidateFacts(){UI.df={};UI.fl.key=null;refreshOverview()}
@@ -723,10 +736,10 @@ function vDeck(id){const d=deck(id);if(!d)return '<div class="empty">That deck n
  let body='';
  if(UI.deckTab==='facts'){
   const df=deckFacts(id);const fs=df.ids.map(x=>FC.get(x)).filter(Boolean);
-  body=`<div class="row" style="margin-bottom:12px"><span class="muted" style="font-size:13px">${st.Written} written · ${st.Draft} drafts · ${st.Candidate} candidates · ${st.Prospect} prospects to review${st.Cut?` · ${st.Cut} cut`:''} · ${Math.max(0,d.target-st.total)} more to reach ${d.target}</span><span class="spacer"></span>${fs.length?`<button class="btn sm" data-act="deckReview" data-id="${esc(id)}">Work through these →</button>`:''}<button class="btn pri sm" data-act="addFactsToDeck" data-id="${esc(id)}">+ Add facts</button></div>
+  body=`${wrPanel(id,st)}<div class="row" style="margin-bottom:12px"><span class="muted" style="font-size:13px">${st.Written} written · ${st.Draft} drafts · ${st.Candidate} candidates · ${st.Prospect} prospects to review${st.Cut?` · ${st.Cut} cut`:''} · ${Math.max(0,d.target-st.total)} more to reach ${d.target}</span><span class="spacer"></span>${fs.length?`<button class="btn sm" data-act="deckReview" data-id="${esc(id)}">Work through these →</button>`:''}<button class="btn pri sm" data-act="addFactsToDeck" data-id="${esc(id)}">+ Add facts</button></div>
   <div class="row" style="margin-bottom:12px;gap:14px;font-size:12.5px"><span class="muted"><b style="color:var(--ink)">QR code pages:</b> ${st.qr} marked yes · ${st.qr_suggest} more suggested by the QR rubric</span></div>
   ${df.err?`<div class="empty" style="color:var(--red)">Couldn't load this deck's facts: ${esc(df.err)}</div>`:''}
-  <div class="card list">${fs.map(f=>`<div class="li"><div class="main" style="cursor:pointer" data-act="editFact" data-id="${esc(f.id)}" data-from="deck" data-deck="${esc(id)}"><div class="row" style="gap:8px;margin-bottom:3px"><span class="mono muted">${esc(f.id)}</span>${cardPill(f.card)}${f.qr==='Yes'?'<span class="pill c-violet plain">QR page</span>':''}<span class="spacer"></span>${rub(f)}</div><div style="line-height:1.45">${esc(f.text)}</div>${f.q?`<div class="s" style="margin-top:4px"><b style="color:var(--ink)">Front:</b> ${esc(f.q)}</div>`:''}</div><button class="btn ghost sm" data-act="unassign" data-id="${esc(f.id)}" data-deck="${esc(id)}" aria-label="Remove from deck" title="Remove from deck">✕</button></div>`).join('')||(df.loading?'<div class="loading">Loading facts…</div>':'<div class="empty" style="border:0">No facts yet. Add some from the facts library.</div>')}</div>`;
+  <div class="card list">${fs.map(f=>`<div class="li"><div class="main" style="cursor:pointer" data-act="editFact" data-id="${esc(f.id)}" data-from="deck" data-deck="${esc(id)}"><div class="row" style="gap:8px;margin-bottom:3px"><span class="mono muted">${esc(f.id)}</span>${cardPill(f.card)}${f.card==='Candidate'&&wrQueued(f.id)?'<span class="pill c-amber plain">Writing requested</span>':''}${f.qr==='Yes'?'<span class="pill c-violet plain">QR page</span>':''}<span class="spacer"></span>${rub(f)}</div><div style="line-height:1.45">${esc(f.text)}</div>${f.q?`<div class="s" style="margin-top:4px"><b style="color:var(--ink)">Front:</b> ${esc(f.q)}</div>`:''}</div><button class="btn ghost sm" data-act="unassign" data-id="${esc(f.id)}" data-deck="${esc(id)}" aria-label="Remove from deck" title="Remove from deck">✕</button></div>`).join('')||(df.loading?'<div class="loading">Loading facts…</div>':'<div class="empty" style="border:0">No facts yet. Add some from the facts library.</div>')}</div>`;
  }else if(UI.deckTab==='marketing'){
   body=`<div class="row" style="margin-bottom:12px"><button class="btn pri sm" data-act="newMk" data-deck="${esc(id)}" data-ch="instagram">+ Social post</button><button class="btn sm" data-act="newMk" data-deck="${esc(id)}" data-ch="email">+ Email</button><button class="btn sm" data-act="newMk" data-deck="${esc(id)}" data-ch="ads">+ Ad</button><span class="spacer"></span><button class="btn ghost sm" data-act="mkDeckOpen" data-v="${esc(id)}">Open in Marketing board</button></div>
   ${MSTAT.filter(s=>s[0]!=='archived').map(([k,lb])=>{const items=mk.filter(m=>m.status===k).sort((a,b)=>(b.published||b.scheduled||'').localeCompare(a.published||a.scheduled||''));if(!items.length)return '';
@@ -1033,6 +1046,9 @@ const A={
  stage:e=>busy(async()=>{const d=deck(e.dataset.id);const patch={stage:e.dataset.v};if(patch.stage==='launched'&&!d.launch)patch.launch_date=today();const row=await q(sb.from('decks').update(patch).eq('id',d.id).select().single());Object.assign(d,fromDeck(row));reindex();render();toast('Stage: '+meta(STAGES,d.stage)[1])}),
  unassign:e=>busy(async()=>{const fid=e.dataset.id,did=e.dataset.deck;await rpc('facts_bulk',{p_ids:[fid],p_action:'undeck',p_value:did});const f=FC.get(fid);if(f)f.deckIds=f.deckIds.filter(x=>x!==did);invalidateFacts();render();toast(fid+' removed from deck')}),
  addFactsToDeck:e=>addFactsSheet(e.dataset.id),
+ wrRequest:e=>{const id=e.dataset.id;const d=deck(id);openSheet('Request writing',`<p class="muted" style="margin:0;font-size:13px">Every Candidate card in <b>${esc(shortDeck(d?.title))}</b> that isn't already queued goes into the writing queue. When the queue runs, Claude writes each card using your writing guide and sets it to Draft. Cards you change in the meantime are left alone.</p>${fld('Note for the writer (optional)',ta('wrNote','','e.g. keep the backs under 40 words, lean into the humour',3))}`,`<span class="spacer"></span><button class="btn" data-act="close">Cancel</button><button class="btn pri" data-act="wrSend" data-id="${esc(id)}">Add to writing queue</button>`)},
+ wrSend:e=>busy(async()=>{const r=await rpc('request_deck_writing',{p_deck:e.dataset.id,p_note:$('#wrNote').value});S.wr.unshift(r);closeSheet();render();toast(`${r.fact_ids.length} card${r.fact_ids.length===1?'':'s'} added to the writing queue`)}),
+ wrCancel:e=>busy(async()=>{const ok=await rpc('cancel_writing_request',{p_id:e.dataset.id});await loadWr();render();toast(ok?'Request cancelled':'Writing has already started on that request')}),
  afToggle:e=>{const ctx=sheetCtx;const f=FC.get(e.dataset.id);const d=ctx.deckId;if(!f)return;const on=f.deckIds.includes(d);
   rpc('facts_bulk',{p_ids:[f.id],p_action:on?'undeck':'deck',p_value:d}).then(()=>{f.deckIds=on?f.deckIds.filter(x=>x!==d):f.deckIds.concat(d);if(sheetCtx===ctx)$('#afList').innerHTML=afRows(ctx);invalidateFacts();render()}).catch(fail)},
  quickNote:e=>{const v=val('quickNote');if(!v)return;return busy(async()=>{const r=await q(sb.from('workshop_notes').insert({deck_id:e.dataset.deck||null,kind:'brainstorm',body:v}).select().single());S.notes.unshift(fromNote(r));render();toast('Idea added')})},

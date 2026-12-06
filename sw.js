@@ -6,7 +6,7 @@
    - Supabase, fonts and the CDN library are cross-origin and are never
      cached here: data always comes live from the database.
    Bump CACHE on every release.                                         */
-const CACHE = 'coa-workshop-v1';
+const CACHE = 'coa-workshop-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
