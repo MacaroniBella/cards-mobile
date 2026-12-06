@@ -20,9 +20,11 @@ Table `writing_requests`: one row per request, per deck.
 ## Instructions for the Claude session that works the queue
 
 1. Run `select writing_queue();`. It returns:
-   - `guide`: the writing guide from the Workshop (`app_settings.writing_guide`). If it is empty, stop and say so. Don't write cards without it.
+   - `guide`: the house style guide ("Cards — Q&A Writing Style Guide"), stored as the Workshop's writing guide (`app_settings.writing_guide`, edited in the app under Facts → Writing guide). If it is empty, stop and say so. Don't write cards without it.
    - `requests`: each open request, oldest first. Each has its deck (title, subtitle, description), the requester's `note`, and the `facts` still to write. Every fact has its text, source, tags, notes, key figures and date period.
 2. For each fact, write a **front** (the question or prompt side) and a **back** (the answer side). Follow the guide exactly, and the request's `note` where it adds to the guide.
+   - Judge the sensitivity tier for each fact on its own, as the guide says, not by the deck's theme.
+   - End the back with a "Scan…" call to action only when the fact's `qr_page` is true. Otherwise, the back is just the answer.
    - Use only what the fact says. Don't add claims.
    - Keep the cards in one deck distinct from one another.
 3. Save each card as soon as it is written:
